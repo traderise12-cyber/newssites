@@ -1,7 +1,10 @@
 // Скрипт запускается на GitHub Actions: забирает посты и сохраняет их в news.json
+// Новые посты добавляются к уже сохранённым, поэтому история накапливается.
 const fs = require('fs');
 
 const CHANNELS = ['StandKnifeCode', 'standknife']; // сюда можно добавлять другие каналы
+const PAGES = 3;      // сколько страниц истории тянуть назад (примерно по 20 постов каждая)
+const KEEP = 300;     // сколько постов хранить всего
 
 function decode(s) {
   return s
@@ -33,23 +36,46 @@ function parseChannel(html, channel) {
   return posts;
 }
 
+async function loadChannel(ch) {
+  const posts = [];
+  let before = null;
+  for (let page = 0; page < PAGES; page++) {
+    const url = 'https://t.me/s/' + ch + (before ? '?before=' + before : '');
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res.ok) throw new Error(ch + ': HTTP ' + res.status);
+    const html = await res.text();
+    const found = parseChannel(html, ch);
+    console.log(ch + ' стр.' + (page + 1) + ': html ' + html.length + ' байт, блоков ' +
+      (html.split('tgme_widget_message_wrap').length - 1) + ', постов разобрано ' + found.length);
+    if (!found.length) break;
+    posts.push(...found);
+    const ids = found.map((p) => Number(p.id.split('/')[1])).filter(Boolean);
+    if (!ids.length) break;
+    before = Math.min(...ids);
+  }
+  return posts;
+}
+
 async function main() {
-  const results = await Promise.allSettled(
-    CHANNELS.map(async (ch) => {
-      const res = await fetch('https://t.me/s/' + ch, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      if (!res.ok) throw new Error(ch + ': HTTP ' + res.status);
-      return parseChannel(await res.text(), ch);
-    })
-  );
-  const all = [];
+  let old = [];
+  try { old = JSON.parse(fs.readFileSync('news.json', 'utf8')); } catch (e) {}
+
+  const results = await Promise.allSettled(CHANNELS.map(loadChannel));
+  const fresh = [];
   for (const r of results) {
-    if (r.status === 'fulfilled') all.push(...r.value);
+    if (r.status === 'fulfilled') fresh.push(...r.value);
     else console.error('Ошибка:', r.reason.message);
   }
-  if (!all.length) { console.error('Постов не найдено, news.json не меняю'); return; }
-  all.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-  fs.writeFileSync('news.json', JSON.stringify(all.slice(0, 60), null, 1));
-  console.log('Сохранено постов:', Math.min(all.length, 60));
+  if (!fresh.length) {
+    console.error('Постов не найдено, news.json не меняю');
+    process.exit(1); // красный крестик в Actions, чтобы было видно проблему
+  }
+
+  const byId = new Map();
+  for (const p of [...old, ...fresh]) byId.set(p.id, p); // свежая версия заменяет старую
+  const all = [...byId.values()].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+  fs.writeFileSync('news.json', JSON.stringify(all.slice(0, KEEP), null, 1));
+  console.log('Всего сохранено постов:', Math.min(all.length, KEEP));
 }
 
 main();
