@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Новости StandKnife</title>
+<style>
+  :root { --bg:#fff; --card:#f4f5f7; --text:#1a1a1a; --muted:#6b7280; --accent:#2a7de1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1115; --card:#1a1d24; --text:#e8eaed; --muted:#9aa0a6; --accent:#5aa2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { margin:0 0 16px; font-size:28px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px; }
+  .filters button { border:0; border-radius:999px; padding:6px 14px; background:var(--card); color:var(--text); cursor:pointer; font:inherit; }
+  .filters button.active { background:var(--accent); color:#fff; }
+  .post { background:var(--card); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .post img { width:100%; border-radius:10px; margin-bottom:10px; display:block; }
+  .post p { margin:0 0 10px; white-space:pre-wrap; word-wrap:break-word; }
+  .meta { display:flex; justify-content:space-between; gap:8px; font-size:14px; color:var(--muted); }
+  .meta a { color:var(--accent); text-decoration:none; }
+  .status { color:var(--muted); text-align:center; padding:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Новости</h1>
+  <div class="filters" id="filters"></div>
+  <div id="feed"><div class="status">Загрузка…</div></div>
+</main>
+<script>
+  let posts = [];
+  let current = 'all';
+
+  function fmt(d) {
+    if (!d) return '';
+    return new Date(d).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderFilters() {
+    const box = document.getElementById('filters');
+    box.innerHTML = '';
+    const names = ['all', ...new Set(posts.map(p => p.channel))];
+    for (const n of names) {
+      const b = document.createElement('button');
+      b.textContent = n === 'all' ? 'Все' : n;
+      if (n === current) b.className = 'active';
+      b.onclick = () => { current = n; renderFilters(); renderFeed(); };
+      box.appendChild(b);
+    }
+  }
+
+  function renderFeed() {
+    const feed = document.getElementById('feed');
+    feed.innerHTML = '';
+    const list = posts.filter(p => current === 'all' || p.channel === current);
+    if (!list.length) { feed.innerHTML = '<div class="status">Пока нет постов</div>'; return; }
+    for (const p of list) {
+      const el = document.createElement('article');
+      el.className = 'post';
+      if (p.photo) { const i = document.createElement('img'); i.src = p.photo; i.loading = 'lazy'; el.appendChild(i); }
+      if (p.text) { const t = document.createElement('p'); t.textContent = p.text; el.appendChild(t); }
+      const m = document.createElement('div');
+      m.className = 'meta';
+      const left = document.createElement('span');
+      left.textContent = p.channel + ' · ' + fmt(p.date);
+      const a = document.createElement('a');
+      a.href = p.link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Открыть в Telegram';
+      m.append(left, a);
+      el.appendChild(m);
+      feed.appendChild(el);
+    }
+  }
+
+  async function load() {
+    try {
+      const r = await fetch('news.json?t=' + Date.now());
+      posts = await r.json();
+      renderFilters();
+      renderFeed();
+    } catch (e) {
+      document.getElementById('feed').innerHTML = '<div class="status">Не удалось загрузить новости</div>';
+    }
+  }
+
+  load();
+  setInterval(load, 5 * 60 * 1000); // автообновление раз в 5 минут
+</script>
+</body>
+</html>
